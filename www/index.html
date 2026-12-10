@@ -717,6 +717,8 @@ function testVoice(){
 let speakQueue = [];
 let speaking = false;
 
+const MODE_SPEECH = {BRAK:'Brake', ALTH:'Altitude hold', PHLD:'Position hold', LOIT:'Loiter', STAB:'Stabilize', RTL:'Return to launch', AUTO:'Auto', GUID:'Guided', ACRO:'Acro', ALTHOLD:'Altitude hold', POSHOLD:'Position hold', LAND:'Land', CIRC:'Circle', DRFT:'Drift', SPRT:'Sport', FLIP:'Flip', ATUN:'Auto tune', POSH:'Position hold', SMRT:'Smart R T L', FHLD:'Flow hold', FOLL:'Follow', ZIGZ:'Zig zag', SYST:'System ID', HELI:'Heli autorotate', THRW:'Throw'};
+function modeSpeech(m){ return (MODE_SPEECH[m] || m) + ' mode'; }
 function speak(txt, force=false){
   if(!document.getElementById('alMaster').checked) return;
   if(!('speechSynthesis' in window)) return;
@@ -1124,7 +1126,7 @@ function handleData(d){
   if(!linkNow && lastRxConnected){ lastRxConnected = false; lastGpsReady = false; }
   if(linkNow && armNow !== lastArm) speak(armNow ? 'Armed' : 'Disarmed', true);
   lastArm = armNow;
-  if(linkNow && modeNow !== '----' && modeNow !== lastFlightMode && lastFlightMode !== '') speak(modeNow + ' mode', true);
+  if(linkNow && modeNow !== '----' && modeNow !== lastFlightMode && lastFlightMode !== '') speak(modeSpeech(modeNow), true);
   if(modeNow !== '----') lastFlightMode = modeNow;
   
   const satsNow = Number(d.sats) || 0;
