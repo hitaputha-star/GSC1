@@ -1117,7 +1117,7 @@ function handleData(d){
   document.getElementById('tDashLink').style.color = '#4ee88a';
 
   const linkNow = !!d.link;
-  const armNow = !!d.armed;
+  const armNow = linkNow && Number(d.ch && d.ch[10]) > 1500;  // same as HUD: CH11 switch
   const modeNow = String(d.mode || '----').toUpperCase();
   
   if(isFirstConnect){ isFirstConnect = false; setTimeout(()=>speak('Welcome to Thadi Nana', true), 800); }
