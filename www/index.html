@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes">
 <title>LoRa GCS Dashboard v9</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="leaflet/leaflet.css"/>
+<script src="leaflet/leaflet.js"></script>
+<script src="native-bridge.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-tap-highlight-color:transparent}
 html,body{width:100vw;height:100vh;overflow:hidden;background:#050b14;color:#eaf4ff;font-family:'Segoe UI',Roboto,Arial,sans-serif}
@@ -430,6 +431,14 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
 </div>
 
 <script>
+/* Android WebView has no speechSynthesis: add a harmless stub so the main script never halts */
+if(!('speechSynthesis' in window)){
+  window.speechSynthesis={getVoices:function(){return[]},speak:function(){},cancel:function(){},onvoiceschanged:null};
+  window.SpeechSynthesisUtterance=function(t){this.text=t};
+  window.__noTTS=true;
+}
+</script>
+<script>
 const DEFAULT_REV = [false,false,false,false,true,true,true,false,true,true,true,false,false];
 const DEFAULT_NAMES = ["Aileron","Elevator","Throttle","Yaw","AUX1","AUX2","AUX3","AUX4","AUX5","AUX6","AUX7","AUX8","AUX9"];
 
@@ -471,7 +480,31 @@ async function updateWiFi(){
 
 // USB Serial
 let serialPort = null, serialReader = null, serialWriter = null, serialConnected = false;
+const IS_NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
+let usbNative = false, usbBuf = '', usbListening = false;
+async function connectUSBNative(){
+  try{
+    await UsbSerial.connect({ baudRate: 115200 });
+    usbNative = true; serialConnected = true; usbBuf = '';
+    if(!usbListening){
+      usbListening = true;
+      await UsbSerial.addListener('data', (ev) => {
+        usbBuf += ev.data;
+        if(usbBuf.length > 8000) usbBuf = '';
+        let lines = usbBuf.split('\n');
+        usbBuf = lines.pop();
+        lines.forEach(line => {
+          line = line.trim();
+          if(line.startsWith('{') && line.endsWith('}')){ try{ handleData(JSON.parse(line)); }catch(e){} }
+        });
+      });
+      await UsbSerial.addListener('error', () => { usbNative = false; serialConnected = false; try{ handleDisconnect(); }catch(e){} });
+    }
+    speak('USB connected', true);
+  }catch(e){ alert('USB Failed: ' + (e.message || e)); }
+}
 async function connectUSB(){
+  if(IS_NATIVE && window.UsbSerial) return connectUSBNative();
   if(!('serial' in navigator)){ alert('Web Serial not supported. Use Chrome on Android.'); return; }
   try{
     serialPort = await navigator.serial.requestPort();
@@ -506,6 +539,7 @@ async function startSerialRead(){
   }
 }
 async function sendSerial(cmd){
+  if(usbNative){ try{ await UsbSerial.write({ data: cmd + '\n' }); }catch(e){} return; }
   if(!serialWriter || !serialConnected) return;
   try{
     const encoder = new TextEncoder();
@@ -515,7 +549,42 @@ async function sendSerial(cmd){
 
 // BLE
 let bleDevice = null, bleServer = null, bleTxChar = null, bleRxChar = null;
+const BLE_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const BLE_TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';   // ESP32 -> phone (notify)
+const BLE_RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';   // phone -> ESP32 (write)
+let bleNativeId = null;
+async function connectBLENative(){
+  try{
+    speak('Scanning for Bluetooth', true);
+    await BleClient.initialize();
+    const dev = await BleClient.requestDevice({ services: [BLE_SERVICE] });
+    await BleClient.connect(dev.deviceId, () => { bleNativeId = null; try{ handleDisconnect(); }catch(e){} });
+    bleNativeId = dev.deviceId;
+    let bleBytes = 0, bleMsgs = 0, bleErr = '', curId = -1, parts = [], got = 0, total = 0, bleDup = 0;
+    await BleClient.startNotifications(dev.deviceId, BLE_SERVICE, BLE_TX, (v) => {
+      bleBytes += v.byteLength;
+      if(v.byteLength > 3){
+        const id = v.getUint8(0), idx = v.getUint8(1), tot = v.getUint8(2);
+        if(id !== curId){ curId = id; parts = new Array(tot); got = 0; total = tot; }
+        if(idx < total){
+          if(!parts[idx]){ parts[idx] = new Uint8Array(v.buffer.slice(v.byteOffset + 3, v.byteOffset + v.byteLength)); got++; }
+          else bleDup++;
+        }
+        if(total > 0 && got === total){
+          let len = 0; parts.forEach(p => len += p.length);
+          const all = new Uint8Array(len); let o = 0; parts.forEach(p => { all.set(p, o); o += p.length; });
+          total = 0;
+          try{ const jd = JSON.parse(new TextDecoder('utf-8').decode(all).trim()); bleMsgs++; handleData(jd); }catch(e){ bleErr = e.message; }
+        }
+      }
+      const dbg = document.getElementById('sBleDbg');
+      if(dbg) dbg.textContent = bleBytes + ' bytes / ' + bleMsgs + ' msgs' + (bleDup ? ' | dup ' + bleDup : '') + (bleErr ? ' | ERR: ' + bleErr : '');
+    });
+    speak('Bluetooth connected', true);
+  }catch(e){ alert('BLE Failed: ' + (e.message || e)); }
+}
 async function connectBLE(){
+  if(IS_NATIVE && window.BleClient) return connectBLENative();
   if(!('bluetooth' in navigator)){ alert('Web Bluetooth not supported. Use Chrome on Android.'); return; }
   try{
     speak('Scanning for Bluetooth', true);
@@ -556,6 +625,7 @@ async function connectBLE(){
   }catch(e){ alert('BLE Failed: ' + e.message); }
 }
 async function sendBLE(cmd){
+  if(bleNativeId){ try{ const b = new TextEncoder().encode(cmd + '\n'); await BleClient.write(bleNativeId, BLE_SERVICE, BLE_RX, new DataView(b.buffer)); }catch(e){} return; }
   if(!bleRxChar) return;
   try{
     await bleRxChar.writeValue(new TextEncoder().encode(cmd + '\n'));
