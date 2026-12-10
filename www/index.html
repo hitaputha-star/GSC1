@@ -213,8 +213,8 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
       </svg>
       <div class="hud-arm" id="hArmBox"><strong id="hArm">DISARMED</strong><span>STATE: <b id="hState">IDLE</b></span></div>
 
-      <svg class="hud-wave left" id="hWaveL" viewBox="0 0 310 80" preserveAspectRatio="none"><path id="hWavePathL" d="M0 42H30L42 40 52 42 62 15 72 64 83 28 92 42H126L137 40 147 42 158 12 169 65 180 28 190 42H224L235 40 245 42 256 14 267 63 278 29 288 42H310"/></svg>
-      <svg class="hud-wave right" id="hWaveR" viewBox="0 0 310 80" preserveAspectRatio="none"><path id="hWavePathR" d="M0 42H30L42 40 52 42 62 15 72 64 83 28 92 42H126L137 40 147 42 158 12 169 65 180 28 190 42H224L235 40 245 42 256 14 267 63 278 29 288 42H310"/></svg>
+      <svg class="hud-wave left lost" id="hWaveL" viewBox="0 0 310 80" preserveAspectRatio="none"><path id="hWavePathL" d="M0 42H30L42 40 52 42 62 15 72 64 83 28 92 42H126L137 40 147 42 158 12 169 65 180 28 190 42H224L235 40 245 42 256 14 267 63 278 29 288 42H310"/></svg>
+      <svg class="hud-wave right lost" id="hWaveR" viewBox="0 0 310 80" preserveAspectRatio="none"><path id="hWavePathR" d="M0 42H30L42 40 52 42 62 15 72 64 83 28 92 42H126L137 40 147 42 158 12 169 65 180 28 190 42H224L235 40 245 42 256 14 267 63 278 29 288 42H310"/></svg>
 
       <div class="hud-bracket"></div>
       <section class="hud-horizon">
@@ -1168,6 +1168,16 @@ function handleData(d){
 
   // Update HUD elements
   document.getElementById('hLqTxt').textContent = linkNow ? d.lq + '%' : 'NO LINK';
+  // heartbeat waves follow link quality: animated + cyan when linked, grey/still when lost; faster = better LQ
+  (function(){
+    const lq = Number(d.lq) || 0, live = linkNow && lq > 0;
+    ['hWaveL','hWaveR'].forEach(id => {
+      const w = document.getElementById(id); if(!w) return;
+      w.classList.toggle('live', live); w.classList.toggle('lost', !live);
+      const pth = w.querySelector('path');
+      if(pth) pth.style.animationDuration = (live ? (3.2 - 2.2 * Math.min(lq,100) / 100) : 1.25).toFixed(2) + 's';
+    });
+  })();
   document.getElementById('hTxBat').textContent = Number(d.txv || 0).toFixed(1);
   document.getElementById('hSatTxt').textContent = satsNow;
   document.getElementById('hMode').textContent = modeNow;
@@ -1256,6 +1266,7 @@ function handleData(d){
 }
 
 function handleDisconnect(){
+  ['hWaveL','hWaveR'].forEach(id=>{const w=document.getElementById(id); if(w){w.classList.remove('live'); w.classList.add('lost');}});
   attTarget.live = false;
   setProps(false);
   
