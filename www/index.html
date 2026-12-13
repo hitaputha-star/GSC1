@@ -155,6 +155,13 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
 #vidStat{display:none;position:absolute;left:8px;top:8px;z-index:40;background:rgba(6,18,32,.75);border:1px solid #2c5887;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;color:#cfe3f7}
 #mapPage.vfull #vidStat{display:block}
 
+#flyWarn{display:none;position:absolute;left:50%;top:63%;transform:translate(-50%,-50%);z-index:700;pointer-events:none;color:#ff3b3b;font:800 clamp(16px,3vw,30px)/1 monospace;letter-spacing:2px;text-shadow:0 0 8px #000,0 0 18px #000;border:2px solid #ff3b3b;border-radius:8px;padding:5px 16px;background:rgba(40,0,0,.45);white-space:nowrap;animation:wblink .5s steps(2,start) infinite}
+@keyframes wblink{50%{opacity:.1}}
+#camFlash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:3}
+#camFlash.go{animation:cflash .45s ease-out}
+@keyframes cflash{0%{opacity:.9}100%{opacity:0}}
+#vidMsg.rc{color:#ffd54a;animation:rcpulse 1s ease-in-out infinite}
+@keyframes rcpulse{50%{opacity:.35}}
 /* TELEMETRY */
 #tele{background:#050b14;padding:4px 6px;gap:4px}
 .t-head{height:26px;background:linear-gradient(90deg,#0b192c,#112642,#0b192c);border:1px solid #1f3c60;border-radius:6px;display:flex;justify-content:space-between;align-items:center;padding:0 10px;font-size:11.5px;font-weight:700}
@@ -356,6 +363,8 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
         <span id="mFix" style="color:#ff6b6b">GPS: NO FIX</span>
         <span id="mCoords">LAT: 6.927100 | LON: 79.861200</span>
         <span id="mDist">DIST: 0m | ALT: 0.0m</span>
+        <span id="mHome" style="color:#29c5ff"><span id="mHomeArr" style="display:inline-block">&#x25B2;</span> HOME --</span>
+        <span id="mTime">&#x23F1; 00:00:00</span>
       </div>
       <div class="map-btns">
         <button class="map-btn" id="btnSat" onclick="setMapLayer('sat')">Satellite</button>
@@ -368,10 +377,12 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
       <div id="vidBox" onclick="vidBoxClick(event)">
         <img id="camImg" alt="">
         <canvas id="flyHud"></canvas>
+        <div id="camFlash"></div>
         <div id="vidMsg">WAITING FOR VIDEO</div>
       </div>
       <div id="mapCatch" onclick="setVFull(false)"></div>
       <div id="vidStat">--</div>
+      <div id="flyWarn"></div>
       <div id="vidCtl">
         <button class="vb" onclick="setVFull(false)">&#x2715; MAP</button>
         <button class="vb" id="vbRec" onclick="camRecToggle()">&#x25CF; REC</button>
@@ -688,7 +699,7 @@ async function sendBLE(cmd){
 }
 
 // ================= FLY VIEW: camera video + HUD + controls =================
-let vidRot = 0, streamOn = true, camBase = '', camSt = null, vFull = false, hudOn = true, camTimer = null, hudRaf = 0, camRetry = null, lastD = null;
+let camFail = 0, vidRot = 0, streamOn = true, camBase = '', camSt = null, vFull = false, hudOn = true, camTimer = null, hudRaf = 0, camRetry = null, lastD = null;
 try{ vidRot = parseInt(localStorage.getItem('gcs_rot')||'0',10)||0; camBase = localStorage.getItem('gcs_cam') || ''; hudOn = localStorage.getItem('gcs_hud') !== '0'; }catch(e){}
 function camUrl(p){ return camBase.replace(/\/+$/,'') + p; }
 function setVFull(on){
@@ -698,14 +709,14 @@ function setVFull(on){
   setTimeout(()=>{ if(map) map.invalidateSize(); sizeHud(); applyVidRot(); }, 120);
 }
 function vidBoxClick(e){ if(!vFull) setVFull(true); }
-function camShowMsg(t){ const m = document.getElementById('vidMsg'); m.textContent = t || ''; m.style.display = t ? 'flex' : 'none'; }
+function camShowMsg(t){ const m = document.getElementById('vidMsg'); m.textContent = t || ''; m.style.display = t ? 'flex' : 'none'; m.classList.toggle('rc', t === 'RECONNECTING…'); }
 function camStartStream(){
   const img = document.getElementById('camImg');
   if(!streamOn){ img.removeAttribute('src'); camShowMsg('STREAM STOPPED'); return; }
   if(!camBase){ img.removeAttribute('src'); camShowMsg('SET CAMERA ADDRESS'); return; }
   camShowMsg('WAITING FOR VIDEO');
   img.onload = ()=>camShowMsg('');
-  img.onerror = ()=>{ camShowMsg('WAITING FOR VIDEO'); clearTimeout(camRetry); camRetry = setTimeout(()=>{ if(camActive()) img.src = camUrl('/stream?') + Date.now(); }, 2500); };
+  img.onerror = ()=>{ camShowMsg('RECONNECTING…'); clearTimeout(camRetry); camRetry = setTimeout(()=>{ if(camActive()) img.src = camUrl('/stream?') + Date.now(); }, 2500); };
   img.src = camUrl('/stream?') + Date.now();
 }
 function camStopStream(){
@@ -725,7 +736,7 @@ async function camCmd(path){
   if(!camBase){ document.getElementById('vidSet').classList.add('open'); return null; }
   try{
     const r = await fetch(camUrl(path), {cache:'no-store'});
-    const j = await r.json(); camSt = j; camApplyStatus(); return j;
+    const j = await r.json(); camSt = j; camApplyStatus(); if(path === '/photo' && j && j.ok) camFlashShot(); return j;
   }catch(e){ return null; }
 }
 function camRecToggle(){ camCmd(camSt && camSt.rec ? '/rec/stop' : '/rec/start'); }
@@ -753,7 +764,8 @@ function camApplyStatus(){
 async function camPoll(){
   if(!camActive() || !camBase) return;
   const j = await camCmd('/status');
-  if(!j) { const el = document.getElementById('vidStat'); el.textContent = 'Camera not reachable'; }
+  if(!j){ const el = document.getElementById('vidStat'); el.textContent = 'Camera not reachable'; camFail++; if(camFail >= 3 && streamOn){ camShowMsg('RECONNECTING…'); if(camFail % 3 === 0){ camStopStream(); camStartStream(); camShowMsg('RECONNECTING…'); } } }
+  else { if(camFail >= 3){ camFail = 0; camStopStream(); camStartStream(); } camFail = 0; }
 }
 function applyVidRot(){
   const img = document.getElementById('camImg'), box = document.getElementById('vidBox');
@@ -779,6 +791,58 @@ function camPageEnter(){
   cancelAnimationFrame(hudRaf); hudLoop();
 }
 function camPageLeave(){ camStopStream(); clearInterval(camTimer); cancelAnimationFrame(hudRaf); }
+
+// ---- extras: home arrow, flight time, vertical speed, warnings, photo flash ----
+let homePos = null, homeLine = null, wasArmed = false, flightStart = 0, flightMs = 0, flightRun = false;
+let vsVal = 0, vsPrevAlt = null, vsPrevT = 0, warnList = [];
+function brgDist(lat1, lon1, lat2, lon2){
+  const R = Math.PI/180, dl = (lon2-lon1)*R, p1 = lat1*R, p2 = lat2*R;
+  const y = Math.sin(dl)*Math.cos(p2), x = Math.cos(p1)*Math.sin(p2) - Math.sin(p1)*Math.cos(p2)*Math.cos(dl);
+  const a = Math.sin((p2-p1)/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+  return { b:(Math.atan2(y,x)/R+360)%360, m:2*6371000*Math.asin(Math.min(1,Math.sqrt(a))) };
+}
+function fmtT(ms){ const t = Math.floor(ms/1000), h = Math.floor(t/3600), m = Math.floor(t%3600/60), s = t%60; return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); }
+function flyUpdate(d){
+  const link = !!d.link, gps = link && !!d.gps && Number(d.lat) !== 0 && Number(d.lon) !== 0;
+  const armed = link && Number(d.ch && d.ch[10]) > 1500, now = Date.now();
+  if(gps && !homePos) homePos = [Number(d.lat), Number(d.lon)];
+  if(armed && !wasArmed){ flightStart = now; flightRun = true; flightMs = 0; if(gps){ homePos = [Number(d.lat), Number(d.lon)]; if(typeof homeMarker !== 'undefined' && homeMarker) homeMarker.setLatLng(homePos); } }
+  if(!armed && wasArmed) flightRun = false;
+  if(flightRun) flightMs = now - flightStart;
+  wasArmed = armed;
+  // vertical speed (smoothed)
+  const alt = Number(d.alt) || 0;
+  if(vsPrevAlt !== null && now - vsPrevT > 150){ const v = (alt - vsPrevAlt) / ((now - vsPrevT)/1000); vsVal += (Math.max(-30, Math.min(30, v)) - vsVal) * 0.25; vsPrevAlt = alt; vsPrevT = now; }
+  else if(vsPrevAlt === null){ vsPrevAlt = alt; vsPrevT = now; }
+  if(!link) vsVal = 0;
+  // home info
+  let hb = null;
+  if(gps && homePos){ const r = brgDist(Number(d.lat), Number(d.lon), homePos[0], homePos[1]); hb = { rel:(r.b - (Number(d.hdg)||0) + 360) % 360, m:r.m }; }
+  window.homeInfo = hb;
+  const mh = document.getElementById('mHome');
+  if(mh){ document.getElementById('mHomeArr').style.transform = 'rotate(' + (hb ? hb.rel : 0) + 'deg)'; mh.lastChild.textContent = ' HOME ' + (hb ? Math.round(hb.m) + 'm' : '--'); document.getElementById('mTime').textContent = '⏱ ' + fmtT(flightMs); }
+  if(typeof map !== 'undefined' && map){
+    if(!homeLine) homeLine = L.polyline([], {color:'#29c5ff', weight:2, dashArray:'6 6'}).addTo(map);
+    homeLine.setLatLngs(gps && homePos ? [[Number(d.lat), Number(d.lon)], homePos] : []);
+  }
+  // warnings
+  const w = [];
+  if(!link) w.push('LINK LOST');
+  else {
+    if(battCrit) w.push('CRITICAL BATTERY');
+    else if(battCells > 0 && Number(d.vbat) > 3.0 && Number(d.vbat) < battWarnV) w.push('LOW BATTERY');
+    if((Number(d.sats)||0) < 6) w.push('GPS WEAK');
+  }
+  warnList = w;
+}
+function warnRender(){
+  const el = document.getElementById('flyWarn'); if(!el) return;
+  if(!camActive() || !warnList.length){ el.style.display = 'none'; return; }
+  el.textContent = '⚠ ' + warnList[Math.floor(Date.now()/1800) % warnList.length];
+  el.style.display = 'block';
+}
+setInterval(warnRender, 400);
+function camFlashShot(){ const f = document.getElementById('camFlash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 // ---- HUD (green fighter-jet style) ----
 function sizeHud(){
   const c = document.getElementById('flyHud'), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -799,9 +863,9 @@ function hudLoop(){
   g.strokeStyle = G; g.fillStyle = G; g.lineWidth = Math.max(1.5, u * 0.35);
   g.shadowColor = '#000'; g.shadowBlur = 3; g.font = 'bold ' + Math.round(u * 3.6) + 'px monospace';
   g.textBaseline = 'middle';
-  const cx = W / 2, cy = H / 2, ppd = H / 45;     // pixels per pitch degree
+  const cx = W / 2, cy = H / 2, ppd = H / 60;     // pixels per pitch degree
   // pitch ladder
-  g.save(); g.beginPath(); g.rect(W*0.30 + u*3, H*0.18, W*0.40 - u*6, H*0.56); g.clip();
+  g.save(); g.beginPath(); g.rect(W*0.30 + u*3, H*0.315, W*0.40 - u*6, H*0.425); g.clip();
   g.translate(cx, cy); g.rotate(-hudSm.roll * Math.PI / 180);
   for(let a = -40; a <= 40; a += 5){
     const y = (hudSm.pitch - a) * ppd, big = a % 10 === 0, len = a === 0 ? W*0.30 : (big ? W*0.07 : W*0.035);
@@ -851,11 +915,26 @@ function hudLoop(){
   g.restore();
   g.beginPath(); g.moveTo(cx - u*1.4, hy - u*3.8); g.lineTo(cx + u*1.4, hy - u*3.8); g.lineTo(cx, hy - u*1.8); g.closePath(); g.fill();
   g.textAlign = 'center'; g.fillText(String(Math.round(hdg)).padStart(3,'0') + '°', cx, hy - u*6);
+  // flight time + home (arrow above house icon)
+  g.textAlign = 'right'; g.fillText('\u23F1 ' + fmtT(flightMs), cx - u*6, hy + u*18);
+  const hi = window.homeInfo, hx = cx + u*8, hya = hy + u*13, hyi = hy + u*18;
+  if(hi){
+    g.save(); g.translate(hx, hya); g.rotate(hi.rel*Math.PI/180);
+    g.beginPath(); g.moveTo(0, -u*2.4); g.lineTo(u*1.8, u*1.9); g.lineTo(0, u*0.8); g.lineTo(-u*1.8, u*1.9); g.closePath(); g.fill(); g.restore();
+  }
+  g.beginPath(); g.moveTo(hx - u*2.2, hyi - u*0.2); g.lineTo(hx, hyi - u*2.2); g.lineTo(hx + u*2.2, hyi - u*0.2);
+  g.lineTo(hx + u*1.6, hyi - u*0.2); g.lineTo(hx + u*1.6, hyi + u*1.8); g.lineTo(hx - u*1.6, hyi + u*1.8); g.lineTo(hx - u*1.6, hyi - u*0.2); g.closePath(); g.stroke();
+  g.strokeRect(hx - u*0.5, hyi + u*0.2, u*1.0, u*1.6);
+  g.textAlign = 'left'; g.fillText(hi ? Math.round(hi.m) + 'm' : '--', hx + u*3.6, hyi);
+  // vertical speed (under ALT tape) + ground speed (under SPD tape)
+  g.textAlign = 'center';
+  g.fillText('VS ' + (vsVal >= 0 ? '+' : '') + vsVal.toFixed(1), W*0.70 + u*5, ty0 + tapeH + u*4);
+  g.fillText('GS ' + Math.round(spd*3.6) + ' km/h', W*0.30 - u*5, ty0 + tapeH + u*4);
   // status lines
   const mode = link ? String(d.mode || '----').toUpperCase() : 'NO LINK';
   const arm = link && Number(d.ch && d.ch[10]) > 1500;
   g.textAlign = 'left';
-  g.textAlign = 'center'; g.fillText(mode + ' | ' + (arm ? 'ARMED' : 'DISARMED'), cx, hy + u*9); g.textAlign = 'left';
+  g.textAlign = 'center'; g.fillText(mode + ' | ' + (arm ? 'ARMED' : 'DISARMED'), cx, hy + u*8); g.textAlign = 'left';
   const sats = link ? (Number(d.sats)||0) : 0, vb = link ? Number(d.vbat)||0 : 0;
   g.fillText('BAT ' + vb.toFixed(1) + 'V', W*0.34, H*0.84);
   g.fillText('SAT ' + sats, W*0.34, H*0.91);
@@ -1322,7 +1401,7 @@ function setProps(on){
 
 // ---------- DATA HANDLER ----------
 function handleData(d){
-  lastD = d;
+  lastD = d; try{ flyUpdate(d); }catch(e){}
   // Update Connection Status Badges
   document.getElementById('sConnBadge').textContent = 'CONNECTED';
   document.getElementById('sConnBadge').style.color = '#4ee88a';
