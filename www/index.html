@@ -383,6 +383,9 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
           <label>Camera address</label>
           <input type="text" id="camAddr" placeholder="http://100.x.x.x:8080">
           <button class="vb" style="margin-top:6px;width:100%" onclick="camSaveAddr()">Connect</button>
+          <button class="vb" id="vbStream" style="margin-top:6px;width:100%" onclick="toggleStream()">&#x25A0; STOP STREAM</button>
+          <label>Rotate video</label>
+          <select id="selRot" onchange="setVidRot(this.value)"><option value="0">0&deg; (normal)</option><option value="90">90&deg; right</option><option value="180">180&deg;</option><option value="270">270&deg; left</option></select>
           <label>Record quality</label>
           <select id="selRq" onchange="camCfg('rq',this.value)"><option value="0">4K</option><option value="1">1080p</option><option value="2">720p</option><option value="3">480p</option></select>
           <label>Stream quality</label>
@@ -684,19 +687,20 @@ async function sendBLE(cmd){
 }
 
 // ================= FLY VIEW: camera video + HUD + controls =================
-let camBase = '', camSt = null, vFull = false, hudOn = true, camTimer = null, hudRaf = 0, camRetry = null, lastD = null;
-try{ camBase = localStorage.getItem('gcs_cam') || ''; hudOn = localStorage.getItem('gcs_hud') !== '0'; }catch(e){}
+let vidRot = 0, streamOn = true, camBase = '', camSt = null, vFull = false, hudOn = true, camTimer = null, hudRaf = 0, camRetry = null, lastD = null;
+try{ vidRot = parseInt(localStorage.getItem('gcs_rot')||'0',10)||0; camBase = localStorage.getItem('gcs_cam') || ''; hudOn = localStorage.getItem('gcs_hud') !== '0'; }catch(e){}
 function camUrl(p){ return camBase.replace(/\/+$/,'') + p; }
 function setVFull(on){
   vFull = on;
   document.getElementById('mapPage').classList.toggle('vfull', on);
   if(on && !camBase) document.getElementById('vidSet').classList.add('open');
-  setTimeout(()=>{ if(map) map.invalidateSize(); sizeHud(); }, 120);
+  setTimeout(()=>{ if(map) map.invalidateSize(); sizeHud(); applyVidRot(); }, 120);
 }
 function vidBoxClick(e){ if(!vFull) setVFull(true); }
 function camShowMsg(t){ const m = document.getElementById('vidMsg'); m.textContent = t || ''; m.style.display = t ? 'flex' : 'none'; }
 function camStartStream(){
   const img = document.getElementById('camImg');
+  if(!streamOn){ img.removeAttribute('src'); camShowMsg('STREAM STOPPED'); return; }
   if(!camBase){ img.removeAttribute('src'); camShowMsg('SET CAMERA ADDRESS'); return; }
   camShowMsg('WAITING FOR VIDEO');
   img.onload = ()=>camShowMsg('');
@@ -750,7 +754,24 @@ async function camPoll(){
   const j = await camCmd('/status');
   if(!j) { const el = document.getElementById('vidStat'); el.textContent = 'Camera not reachable'; }
 }
+function applyVidRot(){
+  const img = document.getElementById('camImg'), box = document.getElementById('vidBox');
+  const w = box.clientWidth, h = box.clientHeight, sw = (vidRot === 90 || vidRot === 270);
+  img.style.position = 'absolute'; img.style.left = '50%'; img.style.top = '50%'; img.style.inset = 'auto';
+  img.style.left = '50%'; img.style.top = '50%';
+  img.style.width = (sw ? h : w) + 'px'; img.style.height = (sw ? w : h) + 'px';
+  img.style.transform = 'translate(-50%,-50%) rotate(' + vidRot + 'deg)';
+}
+function setVidRot(v){ vidRot = parseInt(v,10)||0; try{ localStorage.setItem('gcs_rot', String(vidRot)); }catch(e){} applyVidRot(); }
+function toggleStream(){
+  streamOn = !streamOn;
+  const b = document.getElementById('vbStream'); b.innerHTML = streamOn ? '&#x25A0; STOP STREAM' : '&#x25B6; START STREAM';
+  b.classList.toggle('on', !streamOn);
+  camStopStream(); camStartStream();
+}
+window.addEventListener('resize', ()=>setTimeout(applyVidRot, 200));
 function camPageEnter(){
+  document.getElementById('selRot').value = String(vidRot); applyVidRot();
   document.getElementById('camAddr').value = camBase;
   document.getElementById('vbHud').classList.toggle('on', hudOn);
   camStartStream(); clearInterval(camTimer); camTimer = setInterval(camPoll, 1500); camPoll();
