@@ -801,10 +801,10 @@ function hudLoop(){
   g.textBaseline = 'middle';
   const cx = W / 2, cy = H / 2, ppd = H / 45;     // pixels per pitch degree
   // pitch ladder
-  g.save(); g.beginPath(); g.rect(W*0.28, H*0.18, W*0.40, H*0.56); g.clip();
+  g.save(); g.beginPath(); g.rect(W*0.30 + u*3, H*0.18, W*0.40 - u*6, H*0.56); g.clip();
   g.translate(cx, cy); g.rotate(-hudSm.roll * Math.PI / 180);
   for(let a = -40; a <= 40; a += 5){
-    const y = (hudSm.pitch - a) * ppd, big = a % 10 === 0, len = a === 0 ? W*0.28 : (big ? W*0.07 : W*0.035);
+    const y = (hudSm.pitch - a) * ppd, big = a % 10 === 0, len = a === 0 ? W*0.30 : (big ? W*0.07 : W*0.035);
     g.beginPath();
     if(a < 0){ g.setLineDash([u*1.2, u*1.2]); }
     g.moveTo(-len, y); g.lineTo(-(a===0?W*0.03:len*0.35), y); g.moveTo(len, y); g.lineTo((a===0?W*0.03:len*0.35), y);
@@ -817,15 +817,16 @@ function hudLoop(){
   g.beginPath(); g.moveTo(cx-u*8, cy); g.lineTo(cx-u*2.2, cy); g.moveTo(cx+u*2.2, cy); g.lineTo(cx+u*8, cy); g.moveTo(cx, cy-u*2.2); g.lineTo(cx, cy-u*4); g.stroke();
   // speed tape (left)  m/s
   const spd = link ? (Number(d.spd)||0)/3.6 : 0, alt = link ? Number(d.alt)||0 : 0;
-  const tapeH = H * 0.36, tcy = H * 0.45, ty0 = tcy - tapeH/2;
+  const tapeH = H * 0.40, tcy = cy, ty0 = tcy - tapeH/2;
   function tape(x, val, step, right, label){
     g.save(); g.beginPath(); g.rect(x - W*0.1, ty0, W*0.2, tapeH); g.clip();
     const pps = tapeH / (step * 8);
     for(let v = Math.floor((val - step*5)/step)*step; v <= val + step*5; v += step){
       const yy = tcy - (v - val) * (tapeH / (step*8));
+      if(yy < ty0 || yy > ty0 + tapeH) continue;
       const major = Math.round(v/step) % 2 === 0;
       g.beginPath(); g.moveTo(x, yy); g.lineTo(x + (right ? -1 : 1) * (major ? u*2.6 : u*1.5), yy); g.stroke();
-      if(major){ g.textAlign = right ? 'right' : 'left'; g.fillText(Math.round(v), x + (right ? -u*3.4 : u*3.4), yy); }
+      if(major && yy > ty0 + u*2.5 && yy < ty0 + tapeH - u*2.5){ g.textAlign = right ? 'right' : 'left'; g.fillText(Math.round(v), x + (right ? -u*3.4 : u*3.4), yy); }
     }
     g.restore();
     g.beginPath(); g.moveTo(x, ty0); g.lineTo(x, ty0 + tapeH); g.stroke();
