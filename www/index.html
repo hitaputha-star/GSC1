@@ -134,6 +134,7 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
 #vidBox img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #flyHud{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #vidMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cfe3f7;font-size:12px;font-weight:700;letter-spacing:1px;text-align:center;padding:6px;pointer-events:none;background:rgba(0,0,0,.45)}
+#mapPage.vfull #camImg{object-fit:cover}
 #mapPage.vfull #vidBox{left:0;bottom:0;width:100%;height:100%;aspect-ratio:auto;border:0;border-radius:0;z-index:5;cursor:default}
 #mapPage.vfull #leafletMap,#mapPage.vfull #radarBox{inset:auto;left:8px;bottom:8px;width:15%;height:auto;aspect-ratio:16/9;min-width:120px;z-index:20;border:2px solid #59adff;border-radius:6px}
 #mapPage.vfull #radarBox{z-index:20}
@@ -800,7 +801,7 @@ function hudLoop(){
   g.textBaseline = 'middle';
   const cx = W / 2, cy = H / 2, ppd = H / 45;     // pixels per pitch degree
   // pitch ladder
-  g.save(); g.beginPath(); g.rect(W*0.28, H*0.18, W*0.40, H*0.64); g.clip();
+  g.save(); g.beginPath(); g.rect(W*0.28, H*0.18, W*0.40, H*0.56); g.clip();
   g.translate(cx, cy); g.rotate(-hudSm.roll * Math.PI / 180);
   for(let a = -40; a <= 40; a += 5){
     const y = (hudSm.pitch - a) * ppd, big = a % 10 === 0, len = a === 0 ? W*0.28 : (big ? W*0.07 : W*0.035);
@@ -828,14 +829,15 @@ function hudLoop(){
     }
     g.restore();
     g.beginPath(); g.moveTo(x, ty0); g.lineTo(x, ty0 + tapeH); g.stroke();
-    const bw = u * 11, bh = u * 5.2, bx = right ? x - bw - u*3 : x + u*3;
-    g.clearRect(0,0,0,0); g.fillStyle = 'rgba(0,25,10,.65)'; g.fillRect(bx, tcy - bh/2, bw, bh); g.fillStyle = G;
-    g.strokeRect(bx, tcy - bh/2, bw, bh); g.textAlign = 'center'; g.fillText(val.toFixed(label), bx + bw/2, tcy);
+    g.beginPath();
+    if(right){ g.moveTo(x, tcy); g.lineTo(x + u*2.8, tcy - u*1.6); g.lineTo(x + u*2.8, tcy + u*1.6); }
+    else { g.moveTo(x, tcy); g.lineTo(x - u*2.8, tcy - u*1.6); g.lineTo(x - u*2.8, tcy + u*1.6); }
+    g.closePath(); g.fill();
   }
-  tape(W*0.12, spd, 5, false, 1);
-  tape(W - Math.max(70, W*0.045) - 56, alt, 10, true, 1);
-  g.textAlign = 'center'; g.fillText('SPD m/s', W*0.12 + u*5, ty0 - u*2.5);
-  g.fillText('ALT m', W - Math.max(70, W*0.045) - 56 - u*5, ty0 - u*2.5);
+  tape(W*0.30, spd, 5, true, 1);
+  tape(W*0.70, alt, 10, false, 1);
+  g.textAlign = 'center'; g.fillText('SPD m/s', W*0.30 - u*5, ty0 - u*2.5);
+  g.fillText('ALT m', W*0.70 + u*5, ty0 - u*2.5);
   // heading tape (top)
   const hdg = link ? Number(d.hdg)||0 : 0, hw = W * 0.4, hx0 = cx - hw/2, hy = u * 9, pxd = hw / 60;
   g.save(); g.beginPath(); g.rect(hx0, 0, hw, hy + u*4); g.clip();
@@ -854,11 +856,12 @@ function hudLoop(){
   g.textAlign = 'left';
   g.textAlign = 'center'; g.fillText(mode + ' | ' + (arm ? 'ARMED' : 'DISARMED'), cx, hy + u*9); g.textAlign = 'left';
   const sats = link ? (Number(d.sats)||0) : 0, vb = link ? Number(d.vbat)||0 : 0;
-  g.fillText('BAT ' + vb.toFixed(1) + 'V', W*0.2, H*0.86);
-  g.fillText('SAT ' + sats, W*0.2, H*0.92);
+  g.fillText('BAT ' + vb.toFixed(1) + 'V', W*0.34, H*0.84);
+  g.fillText('SAT ' + sats, W*0.34, H*0.91);
   g.textAlign = 'right';
-  g.fillText('LQ ' + (link ? d.lq : 0) + '%  RSSI ' + (link ? d.rssi : '--'), W - 60 - u*2, H*0.92 - 0);
-  g.fillText('DIST ' + (link ? d.dist : 0) + 'm', W - 60 - u*2, H*0.86);
+  g.textAlign = 'center'; g.fillText('DIST ' + (link ? d.dist : 0) + 'm', cx, H*0.875); g.textAlign = 'right';
+  g.fillText('LQ ' + (link ? d.lq : 0) + '%', W*0.66, H*0.84);
+  g.fillText('RSSI ' + (link ? d.rssi : '--'), W*0.66, H*0.91);
   if(camSt && camSt.rec){ g.fillStyle = '#ff5252'; g.textAlign = 'center'; g.fillText('● REC', cx, H*0.95); g.fillStyle = G; }
   g.shadowBlur = 0;
 }
