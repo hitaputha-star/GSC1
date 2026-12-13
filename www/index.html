@@ -129,6 +129,31 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
 .map-btn{background:#1268bd;border:1px solid #59adff;color:#fff;padding:6px 10px;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer}
 .map-btn.alt{background:#0d2744}
 
+/* FLY VIEW: video + HUD */
+#vidBox{position:absolute;left:8px;bottom:8px;width:15%;aspect-ratio:16/9;min-width:120px;z-index:650;background:#000;border:1px solid #2c5887;border-radius:6px;overflow:hidden;cursor:pointer}
+#vidBox img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#flyHud{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#vidMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cfe3f7;font-size:12px;font-weight:700;letter-spacing:1px;text-align:center;padding:6px;pointer-events:none;background:rgba(0,0,0,.45)}
+#mapPage.vfull #vidBox{left:0;bottom:0;width:100%;height:100%;aspect-ratio:auto;border:0;border-radius:0;z-index:5;cursor:default}
+#mapPage.vfull #leafletMap,#mapPage.vfull #radarBox{inset:auto;left:8px;bottom:8px;width:15%;height:auto;aspect-ratio:16/9;min-width:120px;z-index:20;border:2px solid #59adff;border-radius:6px}
+#mapPage.vfull #radarBox{z-index:20}
+#mapPage.vfull .map-hud,#mapPage.vfull .map-btns{display:none}
+#mapCatch{display:none;position:absolute;left:8px;bottom:8px;width:15%;aspect-ratio:16/9;min-width:120px;z-index:30;cursor:pointer}
+#mapPage.vfull #mapCatch{display:block}
+#vidCtl{display:none;position:absolute;right:6px;top:6px;z-index:40;flex-direction:column;gap:5px;align-items:flex-end}
+#mapPage.vfull #vidCtl{display:flex}
+.vb{min-width:44px;height:36px;padding:0 8px;border-radius:8px;border:1px solid #59adff;background:rgba(10,30,52,.82);color:#fff;font-size:12px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px}
+.vb.on{background:#c62828;border-color:#ff8a80}
+.vb.fl.on{background:#f9a825;border-color:#ffe082;color:#000}
+.vb.hd.on{background:#1b7f3a;border-color:#7dffa5}
+#vidSet{position:absolute;right:92px;top:0;display:none;background:rgba(6,18,32,.94);border:1px solid #2c5887;border-radius:8px;padding:8px;font-size:12px;color:#cfe3f7;width:230px;max-height:70vh;overflow:auto}
+#vidSet.open{display:block}
+#vidSet label{display:block;margin:6px 0 2px;color:#7ac8ff;font-weight:700}
+#vidSet select,#vidSet input[type=text]{width:100%;background:#0b1b2e;color:#fff;border:1px solid #2c5887;border-radius:5px;padding:5px;font-size:12px}
+#vidSet .row{display:flex;gap:6px;align-items:center}
+#vidStat{display:none;position:absolute;left:8px;top:8px;z-index:40;background:rgba(6,18,32,.75);border:1px solid #2c5887;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;color:#cfe3f7}
+#mapPage.vfull #vidStat{display:block}
+
 /* TELEMETRY */
 #tele{background:#050b14;padding:4px 6px;gap:4px}
 .t-head{height:26px;background:linear-gradient(90deg,#0b192c,#112642,#0b192c);border:1px solid #1f3c60;border-radius:6px;display:flex;justify-content:space-between;align-items:center;padding:0 10px;font-size:11.5px;font-weight:700}
@@ -339,6 +364,32 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
       </div>
       <div id="leafletMap"></div>
       <div id="radarBox"><canvas id="radarCanvas"></canvas></div>
+      <div id="vidBox" onclick="vidBoxClick(event)">
+        <img id="camImg" alt="">
+        <canvas id="flyHud"></canvas>
+        <div id="vidMsg">WAITING FOR VIDEO</div>
+      </div>
+      <div id="mapCatch" onclick="setVFull(false)"></div>
+      <div id="vidStat">--</div>
+      <div id="vidCtl">
+        <button class="vb" onclick="setVFull(false)">&#x2715; MAP</button>
+        <button class="vb" id="vbRec" onclick="camRecToggle()">&#x25CF; REC</button>
+        <button class="vb" onclick="camCmd('/photo')">&#x1F4F7; PHOTO</button>
+        <button class="vb fl" id="vbFlash" onclick="camFlashToggle()">&#x26A1; FLASH</button>
+        <div class="row" style="gap:4px"><button class="vb" onclick="camZoom(-0.5)">&#x2212;</button><button class="vb" id="vbZoom" style="min-width:48px">1.0x</button><button class="vb" onclick="camZoom(0.5)">+</button></div>
+        <button class="vb hd on" id="vbHud" onclick="toggleHud()">HUD</button>
+        <button class="vb" onclick="document.getElementById('vidSet').classList.toggle('open')">&#x2699; SET</button>
+        <div id="vidSet">
+          <label>Camera address</label>
+          <input type="text" id="camAddr" placeholder="http://100.x.x.x:8080">
+          <button class="vb" style="margin-top:6px;width:100%" onclick="camSaveAddr()">Connect</button>
+          <label>Record quality</label>
+          <select id="selRq" onchange="camCfg('rq',this.value)"><option value="0">4K</option><option value="1">1080p</option><option value="2">720p</option><option value="3">480p</option></select>
+          <label>Stream quality</label>
+          <select id="selSq" onchange="camCfg('sq',this.value)"><option value="0">480p</option><option value="1">540p</option><option value="2">720p</option><option value="3">1080p</option></select>
+          <label class="row"><input type="checkbox" id="chkAuto" onchange="camCfg('auto',this.checked?1:0)"> AUTO stream quality (network)</label>
+        </div>
+      </div>
     </section>
 
     <!-- 4. TELEMETRY SCREEN -->
@@ -422,7 +473,7 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
       <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>SETUP
     </button>
     <button class="nav-btn" onclick="goTab('mapPage',this)">
-      <svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 010-5 2.5 2.5 0 010 5z"/></svg>MAP
+      <svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 010-5 2.5 2.5 0 010 5z"/></svg>FLY
     </button>
     <button class="nav-btn" onclick="goTab('tele',this)">
       <svg viewBox="0 0 24 24"><path d="M4 9h4v11H4zm6-5h4v16h-4zm6 8h4v8h-4z"/></svg>TELEMETRY
@@ -632,13 +683,174 @@ async function sendBLE(cmd){
   }catch(e){}
 }
 
+// ================= FLY VIEW: camera video + HUD + controls =================
+let camBase = '', camSt = null, vFull = false, hudOn = true, camTimer = null, hudRaf = 0, camRetry = null, lastD = null;
+try{ camBase = localStorage.getItem('gcs_cam') || ''; hudOn = localStorage.getItem('gcs_hud') !== '0'; }catch(e){}
+function camUrl(p){ return camBase.replace(/\/+$/,'') + p; }
+function setVFull(on){
+  vFull = on;
+  document.getElementById('mapPage').classList.toggle('vfull', on);
+  if(on && !camBase) document.getElementById('vidSet').classList.add('open');
+  setTimeout(()=>{ if(map) map.invalidateSize(); sizeHud(); }, 120);
+}
+function vidBoxClick(e){ if(!vFull) setVFull(true); }
+function camShowMsg(t){ const m = document.getElementById('vidMsg'); m.textContent = t || ''; m.style.display = t ? 'flex' : 'none'; }
+function camStartStream(){
+  const img = document.getElementById('camImg');
+  if(!camBase){ img.removeAttribute('src'); camShowMsg('SET CAMERA ADDRESS'); return; }
+  camShowMsg('WAITING FOR VIDEO');
+  img.onload = ()=>camShowMsg('');
+  img.onerror = ()=>{ camShowMsg('WAITING FOR VIDEO'); clearTimeout(camRetry); camRetry = setTimeout(()=>{ if(camActive()) img.src = camUrl('/stream?') + Date.now(); }, 2500); };
+  img.src = camUrl('/stream?') + Date.now();
+}
+function camStopStream(){
+  const img = document.getElementById('camImg'); clearTimeout(camRetry);
+  img.onerror = null; img.onload = null; img.removeAttribute('src');
+}
+function camActive(){ return document.getElementById('mapPage').classList.contains('active'); }
+function camSaveAddr(){
+  let a = document.getElementById('camAddr').value.trim();
+  if(a && !/^https?:\/\//i.test(a)) a = 'http://' + a;
+  if(a && !/:\d+$/.test(a.replace(/\/+$/,''))) a = a.replace(/\/+$/,'') + ':8080';
+  camBase = a; document.getElementById('camAddr').value = a;
+  try{ localStorage.setItem('gcs_cam', a); }catch(e){}
+  camStopStream(); camStartStream();
+}
+async function camCmd(path){
+  if(!camBase){ document.getElementById('vidSet').classList.add('open'); return null; }
+  try{
+    const r = await fetch(camUrl(path), {cache:'no-store'});
+    const j = await r.json(); camSt = j; camApplyStatus(); return j;
+  }catch(e){ return null; }
+}
+function camRecToggle(){ camCmd(camSt && camSt.rec ? '/rec/stop' : '/rec/start'); }
+function camFlashToggle(){ camCmd(camSt && camSt.torch ? '/torch/off' : '/torch/on'); }
+function camCfg(k, v){ camCmd('/cfg?' + k + '=' + v); }
+function camZoom(step){
+  const cur = camSt ? Number(camSt.zoom) || 1 : 1, mx = camSt ? Number(camSt.zoomMax) || 4 : 4;
+  camCmd('/zoom?r=' + Math.max(1, Math.min(mx, cur + step)).toFixed(1));
+}
+function toggleHud(){ hudOn = !hudOn; try{ localStorage.setItem('gcs_hud', hudOn ? '1' : '0'); }catch(e){} document.getElementById('vbHud').classList.toggle('on', hudOn); }
+const RQN = ['4K','1080p','720p','480p'], SQN = ['480p','540p','720p','1080p'];
+function camApplyStatus(){
+  const s = camSt; if(!s) return;
+  document.getElementById('vbRec').classList.toggle('on', !!s.rec);
+  document.getElementById('vbFlash').classList.toggle('on', !!s.torch);
+  document.getElementById('vbZoom').textContent = Number(s.zoom).toFixed(1) + 'x';
+  const f = (id,v)=>{ const e = document.getElementById(id); if(document.activeElement !== e) e.value = v; };
+  f('selRq', s.rq); f('selSq', s.sq);
+  document.getElementById('chkAuto').checked = !!s.auto;
+  const t = s.recSec || 0, mm = String(Math.floor(t/60)).padStart(2,'0'), ss = String(t%60).padStart(2,'0');
+  let txt = (s.rec ? '● REC ' + mm + ':' + ss + ' #' + s.segments + ' | ' : '') + 'R:' + (s.rqName || '--') + ' S:' + SQN[s.sqActive] + (s.auto ? ' (AUTO)' : '') + ' | ' + (s.freeMB/1024).toFixed(1) + ' GB free | P:' + s.photos;
+  if(s.err) txt += ' | ' + s.err;
+  const el = document.getElementById('vidStat'); el.textContent = txt; el.style.color = s.rec ? '#ff8a80' : '#cfe3f7';
+}
+async function camPoll(){
+  if(!camActive() || !camBase) return;
+  const j = await camCmd('/status');
+  if(!j) { const el = document.getElementById('vidStat'); el.textContent = 'Camera not reachable'; }
+}
+function camPageEnter(){
+  document.getElementById('camAddr').value = camBase;
+  document.getElementById('vbHud').classList.toggle('on', hudOn);
+  camStartStream(); clearInterval(camTimer); camTimer = setInterval(camPoll, 1500); camPoll();
+  cancelAnimationFrame(hudRaf); hudLoop();
+}
+function camPageLeave(){ camStopStream(); clearInterval(camTimer); cancelAnimationFrame(hudRaf); }
+// ---- HUD (green fighter-jet style) ----
+function sizeHud(){
+  const c = document.getElementById('flyHud'), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  c.width = Math.max(1, Math.round(r.width * dpr)); c.height = Math.max(1, Math.round(r.height * dpr));
+}
+window.addEventListener('resize', ()=>setTimeout(sizeHud, 150));
+let hudSm = {roll:0, pitch:0};
+function hudLoop(){
+  hudRaf = requestAnimationFrame(hudLoop);
+  const c = document.getElementById('flyHud'), g = c.getContext('2d');
+  if(c.width < 10) sizeHud();
+  g.clearRect(0, 0, c.width, c.height);
+  if(!vFull || !hudOn) return;
+  const d = lastD, W = c.width, H = c.height, u = H / 100, G = '#3dff7a';
+  const link = !!(d && d.link);
+  const tr = link ? (Number(d.roll)||0)/100 : 0, tp = link ? (Number(d.pitch)||0)/100 : 0;
+  hudSm.roll += (tr - hudSm.roll) * 0.35; hudSm.pitch += (tp - hudSm.pitch) * 0.35;
+  g.strokeStyle = G; g.fillStyle = G; g.lineWidth = Math.max(1.5, u * 0.35);
+  g.shadowColor = '#000'; g.shadowBlur = 3; g.font = 'bold ' + Math.round(u * 3.6) + 'px monospace';
+  g.textBaseline = 'middle';
+  const cx = W / 2, cy = H / 2, ppd = H / 45;     // pixels per pitch degree
+  // pitch ladder
+  g.save(); g.beginPath(); g.rect(W*0.28, H*0.18, W*0.40, H*0.64); g.clip();
+  g.translate(cx, cy); g.rotate(-hudSm.roll * Math.PI / 180);
+  for(let a = -40; a <= 40; a += 5){
+    const y = (hudSm.pitch - a) * ppd, big = a % 10 === 0, len = a === 0 ? W*0.28 : (big ? W*0.07 : W*0.035);
+    g.beginPath();
+    if(a < 0){ g.setLineDash([u*1.2, u*1.2]); }
+    g.moveTo(-len, y); g.lineTo(-(a===0?W*0.03:len*0.35), y); g.moveTo(len, y); g.lineTo((a===0?W*0.03:len*0.35), y);
+    g.stroke(); g.setLineDash([]);
+    if(big && a !== 0){ g.textAlign = 'right'; g.fillText(Math.abs(a), -len - u, y); g.textAlign = 'left'; g.fillText(Math.abs(a), len + u, y); }
+  }
+  g.restore();
+  // aircraft reference symbol
+  g.beginPath(); g.arc(cx, cy, u*2.2, 0, 7); g.stroke();
+  g.beginPath(); g.moveTo(cx-u*8, cy); g.lineTo(cx-u*2.2, cy); g.moveTo(cx+u*2.2, cy); g.lineTo(cx+u*8, cy); g.moveTo(cx, cy-u*2.2); g.lineTo(cx, cy-u*4); g.stroke();
+  // speed tape (left)  m/s
+  const spd = link ? (Number(d.spd)||0)/3.6 : 0, alt = link ? Number(d.alt)||0 : 0;
+  const tapeH = H * 0.36, tcy = H * 0.45, ty0 = tcy - tapeH/2;
+  function tape(x, val, step, right, label){
+    g.save(); g.beginPath(); g.rect(x - W*0.1, ty0, W*0.2, tapeH); g.clip();
+    const pps = tapeH / (step * 8);
+    for(let v = Math.floor((val - step*5)/step)*step; v <= val + step*5; v += step){
+      const yy = tcy - (v - val) * (tapeH / (step*8));
+      const major = Math.round(v/step) % 2 === 0;
+      g.beginPath(); g.moveTo(x, yy); g.lineTo(x + (right ? -1 : 1) * (major ? u*2.6 : u*1.5), yy); g.stroke();
+      if(major){ g.textAlign = right ? 'right' : 'left'; g.fillText(Math.round(v), x + (right ? -u*3.4 : u*3.4), yy); }
+    }
+    g.restore();
+    g.beginPath(); g.moveTo(x, ty0); g.lineTo(x, ty0 + tapeH); g.stroke();
+    const bw = u * 11, bh = u * 5.2, bx = right ? x - bw - u*3 : x + u*3;
+    g.clearRect(0,0,0,0); g.fillStyle = 'rgba(0,25,10,.65)'; g.fillRect(bx, tcy - bh/2, bw, bh); g.fillStyle = G;
+    g.strokeRect(bx, tcy - bh/2, bw, bh); g.textAlign = 'center'; g.fillText(val.toFixed(label), bx + bw/2, tcy);
+  }
+  tape(W*0.12, spd, 5, false, 1);
+  tape(W - Math.max(70, W*0.045) - 56, alt, 10, true, 1);
+  g.textAlign = 'center'; g.fillText('SPD m/s', W*0.12 + u*5, ty0 - u*2.5);
+  g.fillText('ALT m', W - Math.max(70, W*0.045) - 56 - u*5, ty0 - u*2.5);
+  // heading tape (top)
+  const hdg = link ? Number(d.hdg)||0 : 0, hw = W * 0.4, hx0 = cx - hw/2, hy = u * 9, pxd = hw / 60;
+  g.save(); g.beginPath(); g.rect(hx0, 0, hw, hy + u*4); g.clip();
+  for(let a = Math.floor(hdg - 30); a <= hdg + 30; a++){
+    if(a % 5) continue;
+    const x = cx + (a - hdg) * pxd, deg = ((a % 360) + 360) % 360, major = a % 10 === 0;
+    g.beginPath(); g.moveTo(x, hy); g.lineTo(x, hy - (major ? u*2.4 : u*1.4)); g.stroke();
+    if(major){ const L = {0:'N',90:'E',180:'S',270:'W'}[deg]; g.textAlign = 'center'; g.fillText(L || String(deg/10|0).padStart(2,'0'), x, hy + u*2.6); }
+  }
+  g.restore();
+  g.beginPath(); g.moveTo(cx - u*1.4, hy - u*3.8); g.lineTo(cx + u*1.4, hy - u*3.8); g.lineTo(cx, hy - u*1.8); g.closePath(); g.fill();
+  g.textAlign = 'center'; g.fillText(String(Math.round(hdg)).padStart(3,'0') + '°', cx, hy - u*6);
+  // status lines
+  const mode = link ? String(d.mode || '----').toUpperCase() : 'NO LINK';
+  const arm = link && Number(d.ch && d.ch[10]) > 1500;
+  g.textAlign = 'left';
+  g.textAlign = 'center'; g.fillText(mode + ' | ' + (arm ? 'ARMED' : 'DISARMED'), cx, hy + u*9); g.textAlign = 'left';
+  const sats = link ? (Number(d.sats)||0) : 0, vb = link ? Number(d.vbat)||0 : 0;
+  g.fillText('BAT ' + vb.toFixed(1) + 'V', W*0.2, H*0.86);
+  g.fillText('SAT ' + sats, W*0.2, H*0.92);
+  g.textAlign = 'right';
+  g.fillText('LQ ' + (link ? d.lq : 0) + '%  RSSI ' + (link ? d.rssi : '--'), W - 60 - u*2, H*0.92 - 0);
+  g.fillText('DIST ' + (link ? d.dist : 0) + 'm', W - 60 - u*2, H*0.86);
+  if(camSt && camSt.rec){ g.fillStyle = '#ff5252'; g.textAlign = 'center'; g.fillText('● REC', cx, H*0.95); g.fillStyle = G; }
+  g.shadowBlur = 0;
+}
+
 // ---------------- TAB NAVIGATION & UI ----------------
 function goTab(id, btn){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
   btn.classList.add('active');
+  if(id!=='mapPage' && typeof camPageLeave==='function') camPageLeave();
   if(id==='mapPage'){
+    camPageEnter();
     initMap();
     setTimeout(()=>{ if(map) map.invalidateSize(); if(radarMode) drawRadar(); }, 100);
   }
@@ -1085,6 +1297,7 @@ function setProps(on){
 
 // ---------- DATA HANDLER ----------
 function handleData(d){
+  lastD = d;
   // Update Connection Status Badges
   document.getElementById('sConnBadge').textContent = 'CONNECTED';
   document.getElementById('sConnBadge').style.color = '#4ee88a';
