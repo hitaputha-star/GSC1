@@ -383,7 +383,7 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
         <img id="camImg" alt="">
         <canvas id="flyHud"></canvas>
         <div id="camFlash"></div>
-        <div id="selLayer"><div id="selHint">Drag a box around the object</div><div id="selRect"></div></div>
+        <div id="selLayer"><div id="selHint">Tap a detected object (or drag a box)</div><div id="selRect"></div></div>
         <div id="vidMsg">WAITING FOR VIDEO</div>
       </div>
       <div id="mapCatch" onclick="setVFull(false)"></div>
@@ -410,6 +410,9 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
           <label>Stream quality</label>
           <select id="selSq" onchange="camCfg('sq',this.value)"><option value="0">480p</option><option value="1">540p</option><option value="2">720p</option><option value="3">1080p</option></select>
           <label class="row"><input type="checkbox" id="chkAuto" onchange="camCfg('auto',this.checked?1:0)"> AUTO stream quality (network)</label>
+          <label class="row"><input type="checkbox" id="chkDet" onchange="camCfg('det',this.checked?1:0)"> AI detection (person / vehicle / animal)</label>
+          <label>Detection rate</label>
+          <select id="selDr" onchange="camCfg('dr',this.value)"><option value="3">3 / sec</option><option value="5">5 / sec</option><option value="10">10 / sec</option><option value="15">15 / sec</option></select>
         </div>
       </div>
     </section>
@@ -765,9 +768,12 @@ function camApplyStatus(){
   const f = (id,v)=>{ const e = document.getElementById(id); if(document.activeElement !== e) e.value = v; };
   f('selRq', s.rq); f('selSq', s.sq);
   document.getElementById('chkAuto').checked = !!s.auto;
+  if(s.det){ const ck = document.getElementById('chkDet'); if(document.activeElement !== ck) ck.checked = !!s.det.on; f('selDr', s.det.rate); }
   const t = s.recSec || 0, mm = String(Math.floor(t/60)).padStart(2,'0'), ss = String(t%60).padStart(2,'0');
   let txt = (s.rec ? '● REC ' + mm + ':' + ss + ' #' + s.segments + ' | ' : '') + 'R:' + (s.rqName || '--') + ' S:' + SQN[s.sqActive] + (s.auto ? ' (AUTO)' : '') + ' | ' + (s.freeMB/1024).toFixed(1) + ' GB free | P:' + s.photos;
   if(s.track && s.track.state !== 0) txt += ' | ' + (s.track.state === 1 ? 'TRACK ' + Math.round(s.track.score*100) + '%' : (s.track.state === 2 ? 'TARGET LOST' : 'TRACK START...'));
+  if(s.det && s.det.on) txt += ' | AI:' + (s.det.ready ? s.det.n : 'loading/off');
+  if(s.track && s.track.state !== 0 && s.det && s.det.label) txt += ' [' + s.det.label + ']';
   if(s.err) txt += ' | ' + s.err;
   const el = document.getElementById('vidStat'); el.textContent = txt; el.style.color = s.rec ? '#ff8a80' : '#cfe3f7';
 }
@@ -887,7 +893,7 @@ function clientToNorm(px, py){
     const a = clientToNorm(selStart.cx, selStart.cy), b = clientToNorm(e.clientX, e.clientY);
     selStart = null; Rc.style.display = 'none'; L.classList.remove('on');
     const x = Math.min(a[0],b[0]), y = Math.min(a[1],b[1]), w = Math.abs(a[0]-b[0]), h = Math.abs(a[1]-b[1]);
-    if(w < 0.03 || h < 0.03) return;          // too small / just a tap
+    if(w < 0.03 || h < 0.03){ camCmd('/track/tap?x=' + a[0].toFixed(4) + '&y=' + a[1].toFixed(4)); return; }   // tap -> pick detected object
     camCmd('/track/start?x=' + x.toFixed(4) + '&y=' + y.toFixed(4) + '&w=' + w.toFixed(4) + '&h=' + h.toFixed(4));
   };
   L.addEventListener('pointerup', end);
